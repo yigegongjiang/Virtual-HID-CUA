@@ -1,0 +1,19 @@
+{
+  "name": "vhidio",
+  "version": "0.14.0",
+  "description": "Virtual keyboard and mouse input synthesizer for macOS",
+  "type": "module",
+  "private": true,
+  "module": "src/index.ts",
+  "repository": "yigegongjiang/Virtual-HID-CUA",
+  "scripts": {
+    "start": "bun run src/index.ts",
+    "build": "bun run build.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.6.3"
+  }
+}

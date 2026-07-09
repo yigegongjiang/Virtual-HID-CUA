@@ -1,0 +1,29 @@
+# Karabiner-Elements 安装产物分布
+# Source: https://github.com/pqrs-org/Karabiner-Elements
+# 一次构建产出十余个二进制，仅 2 个进入 /Applications。
+
+direction: right
+
+apps: "/Applications · 用户可见" {
+  style.fill: "#e8f0fe"
+  ke: "Karabiner-Elements.app\n← src/apps/SettingsWindow"
+  ev: "Karabiner-EventViewer.app\n← src/apps/EventViewer"
+}
+
+support: "/Library/Application Support/org.pqrs/Karabiner-Elements · 隐藏 helper" {
+  style.fill: "#f3f3f3"
+  core: "Karabiner-Core-Service.app\n← src/core/CoreService"
+  daemons: "…Privileged Daemons v2.app\n← apps/ServiceManager-Privileged-Daemons"
+  agents: "…Non-Privileged Agents v2.app\n← apps/ServiceManager-Non-Privileged-Agents"
+  menu: "Karabiner-Menu.app\n← src/apps/Menu"
+  notif: "Karabiner-NotificationWindow.app\n← src/apps/NotificationWindow"
+  multitouch: "Karabiner-MultitouchExtension.app\n← src/apps/MultitouchExtension"
+  iconsw: "Karabiner-AppIconSwitcher.app\n← src/apps/AppIconSwitcher"
+  updater: "Karabiner-Updater.app\n← src/apps/Updater"
+  bin: "bin/\nkarabiner_cli\nkarabiner_console_user_server\nkarabiner_session_monitor" {
+    shape: page
+  }
+}
+
+apps.ke -> support.daemons: "注册特权 daemon"
+apps.ke -> support.agents: "注册用户 agent"

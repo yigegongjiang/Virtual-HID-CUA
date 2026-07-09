@@ -1,0 +1,41 @@
+# Karabiner-Elements 运行期多进程架构
+# Source: https://github.com/pqrs-org/Karabiner-Elements
+# 进程间通信均走 UNIX domain socket (UDS)，要求同一代码签名。
+
+direction: down
+
+device: "输入设备\n键盘 / 鼠标 / 触控板" {
+  shape: hexagon
+  style.fill: "#eeeeee"
+}
+
+root: "root 权限 · daemon" {
+  style.fill: "#fdecea"
+  core_daemon: "Karabiner-Core-Service (daemon)\n核心改键引擎：seize 设备 + 改键 + 重发"
+  session_monitor: "karabiner_session_monitor\nCGSessionCopyCurrentDictionary 检测 console user"
+}
+
+user: "用户 / console-user 权限" {
+  style.fill: "#e8f0fe"
+  core_agent: "Karabiner-Core-Service (agent)\nAccessibility：app 切换 / 焦点元素"
+  cus: "karabiner_console_user_server\nshell_command / software_function / 输入源"
+  settings: "Karabiner-Elements.app\n设置 GUI (SettingsWindow)"
+}
+
+driver: "Karabiner-DriverKit-VirtualHIDDevice\nvendor 预编译驱动" {
+  shape: cylinder
+  style.fill: "#fff4e5"
+}
+
+macos: "macOS 事件系统" {
+  shape: cloud
+}
+
+device -> root.core_daemon: "1. seize 抓取 (IOKit)"
+root.core_daemon -> driver: "2. 改键后重发 HID"
+driver -> macos: "3. 注入事件"
+
+root.session_monitor -> root.core_daemon: "UDS: console user 通知"
+user.cus -> root.core_daemon: "UDS: 请求开始处理 + 前台 app / 输入源"
+user.core_agent -> root.core_daemon: "app 切换 / 焦点"
+user.settings -> root.core_daemon: "读写配置"

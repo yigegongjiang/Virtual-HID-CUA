@@ -1,0 +1,80 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish release
+    # macOS runner: the C++ helper links macOS frameworks and the CG shim needs
+    # the macOS SDK, so the native artifacts MUST build on macOS. Bun
+    # cross-compiles the darwin x64/arm64 CLI binaries from this arm64 host.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Ensure CMake
+        run: cmake --version || brew install cmake
+
+      - name: Verify tag matches package.json version
+        run: |
+          pkg_version="$(jq -r .version package.json)"
+          tag="${{ github.ref_name }}"
+          if [ "v${pkg_version}" != "${tag}" ]; then
+            echo "error: tag ${tag} does not match package.json version v${pkg_version}" >&2
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Test
+        run: bun test
+
+      - name: Build (native helper + CG shim + CLI binaries)
+        run: bun run build
+
+      - name: Verify universal native artifacts
+        run: |
+          file dist/vhidio-helper dist/libvhidio_cg.dylib
+          lipo -archs dist/vhidio-helper
+          lipo -archs dist/libvhidio_cg.dylib
+
+      - name: Generate SHA256 checksums
+        working-directory: dist
+        run: |
+          shopt -s nullglob
+          files=()
+          for f in *; do
+            [ "$f" = "checksums.txt" ] && continue
+            [ -f "$f" ] && files+=("$f")
+          done
+          [ ${#files[@]} -gt 0 ] || { echo "no build artifacts found in dist/" >&2; exit 1; }
+          shasum -a 256 "${files[@]}" > checksums.txt
+          cat checksums.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/*

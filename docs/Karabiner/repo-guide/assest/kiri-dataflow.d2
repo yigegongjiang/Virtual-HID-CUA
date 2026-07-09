@@ -1,0 +1,36 @@
+# KIRI 虚拟 HID 数据流与访问控制
+# Source: https://github.com/pqrs-org/Karabiner-DriverKit-VirtualHIDDevice
+# 关键：到 Daemon 的门槛是 root；借道 Karabiner 的门槛是同 Team ID 签名（封闭）。
+
+direction: down
+
+your_app: "HIDIO 主程序（普通用户）" {
+  style.fill: "#e8f0fe"
+}
+helper: "HID client（root）\n持 client 库 + 连 socket" {
+  style.fill: "#fde7e9"
+}
+karabiner: "Karabiner-Core-Service（root）\n另一个 client，可并发共用" {
+  style.fill: "#eeeeee"
+  style.stroke-dash: 4
+}
+daemon: "VirtualHIDDevice-Daemon（root）\nrootonly socket 服务端" {
+  style.fill: "#fde7e9"
+}
+dext: "DriverKit dext\n_driverkit 用户态进程" {
+  shape: hexagon
+  style.fill: "#fff4e5"
+}
+macos: "macOS HID 栈（识别为真实键鼠）" {
+  shape: cloud
+}
+
+your_app -> helper: "IPC 转发指令"
+helper -> daemon: "UDS · 仅 root 可连"
+karabiner -> daemon: "UDS（并发）"
+daemon -> dext: "IOKit: IOServiceOpen / IOConnectCallStructMethod"
+dext -> macos: "handleReport 注入"
+helper -> karabiner: "✗ 借道被拒: same Team ID 校验" {
+  style.stroke: "#cc0000"
+  style.stroke-dash: 4
+}

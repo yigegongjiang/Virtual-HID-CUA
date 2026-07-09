@@ -1,0 +1,12 @@
+{
+  // Assets-only Worker: serve the SPA build as static files, with a single-page
+  // fallback so any path resolves to index.html (client-side routing). No `main`
+  // script — there is no server. Deploy: `bun run deploy` (builds then uploads).
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cua",
+  "compatibility_date": "2026-06-01",
+  "assets": {
+    "directory": "./build/client",
+    "not_found_handling": "single-page-application"
+  }
+}

@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Helper build (CMake)
+helper/build/
+
+# Intermediate runtime copy left by `bun build --compile`
+*.bun-build
+.*.bun-build
+
+# Logs
+*.log
+
+# Editor / OS
+.DS_Store
+.vscode/
+.idea/
+
+# Env
+.env
+.env.local
+
+.claude/**/*.local*
+.claude/worktrees/**
+.config.vhidio

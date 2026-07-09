@@ -1,0 +1,28 @@
+# Karabiner-Elements 构建与打包链
+# Source: https://github.com/pqrs-org/Karabiner-Elements
+
+direction: right
+
+yml: "各子工程 project.yml" {
+  shape: document
+}
+srcmake: "src/Makefile\n递归 make 所有 apps/* 与 core/*"
+release: "build/Release/*\n.app + 可执行文件" {
+  shape: page
+}
+pkgscript: "make-package.sh\n收集全部产物"
+pkgroot: "pkgroot/" {
+  app_dir: "/Applications\nElements + EventViewer"
+  lib_dir: "/Library/Application Support\n其余 helper + bin"
+}
+sign: "codesign\nDeveloper ID 签名"
+dmg: "Karabiner-Elements-VERSION.dmg" {
+  shape: package
+}
+
+yml -> release: "XcodeGen → .xcodeproj → build"
+srcmake -> release: "make"
+release -> pkgscript
+pkgscript -> pkgroot.app_dir
+pkgscript -> pkgroot.lib_dir
+pkgroot -> sign -> dmg

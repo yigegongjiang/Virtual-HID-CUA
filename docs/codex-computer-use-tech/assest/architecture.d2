@@ -1,0 +1,48 @@
+# Codex Computer Use 总体架构
+# 编译: d2 architecture.d2 architecture.svg
+# 三条通道分属三个信任域：Codex 进程 / Google Chrome / macOS 系统
+
+direction: down
+
+model: "Codex 模型 (LLM)" {
+  shape: oval
+}
+
+codex: "Codex App / CLI（同一信任域）" {
+  style.fill: "#eaf2ff"
+  cumcp: "computer-use MCP\n(SkyComputerUseClient mcp · 10 工具)"
+  noderepl: "node_repl MCP\n通用 JS 执行"
+  bc: "browser-client.mjs\n统一 SDK: iab | extension | cdp"
+  noderepl -> bc: "import"
+}
+
+exthost: "extension-host\nNative Messaging Host 二进制"
+
+chrome: "Google Chrome（独立产品）" {
+  style.fill: "#fff3e0"
+  ext: "Codex 扩展\nhehgg…majg"
+  cdp1: "chrome.debugger → CDP（推断）"
+  tab: "用户已登录的标签页"
+  ext -> cdp1 -> tab
+}
+
+iab: "Codex 内置 Chromium (iab)"
+
+macos: "macOS 系统（TCC 安全域）" {
+  style.fill: "#eafbe7"
+  sky: "SkyComputerUseService\n后台 agent · AX 树 + 截屏\nset_value/action 走 AX·坐标键盘兜底\nTCC: 辅助功能 + 屏幕录制"
+  guardian: "CUALockScreenGuardian\n防锁屏打断"
+  authp: "授权插件\n/Library/Security/SecurityAgentPlugins"
+  apps: "任意原生 App\nXcode / Spotify / …"
+  sky -> apps: "Accessibility API 读写 + 合成事件兜底（推断）"
+  sky -> guardian
+  sky -> authp
+}
+
+model -> codex.cumcp: "MCP"
+model -> codex.noderepl: "写 JS 代码"
+
+codex.cumcp -> macos.sky: "MCP（本地进程）"
+codex.bc -> exthost: "named pipe / 127.0.0.1 loopback"
+exthost -> chrome.ext: "Native Messaging\n[4B 长度(本机序)][UTF-8 JSON] · stdio\nChrome 拉起此进程"
+codex.bc -> iab: "CDP over pipe"

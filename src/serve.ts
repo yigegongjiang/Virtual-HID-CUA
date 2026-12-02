@@ -15,6 +15,7 @@
 // and reply with one `computer_call_output` per call. The loop ends when a
 // response has no `computer_call` (only an assistant message).
 
+import { timingSafeEqual } from "node:crypto";
 import { appendFile, mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -35,30 +36,19 @@ const REASONING_EFFORTS = new Set(["none", "low", "medium", "high", "xhigh"]);
 
 // --- CORS / Private Network Access ------------------------------------------
 
-// The server binds all interfaces (0.0.0.0) and does not use cookies. CORS stays
-// open for any dashboard origin. NOTE: there is NO auth — anyone who can reach
-// this port can drive the machine's HID. Restrict at the network layer.
-export function corsHeaders(): Record<string, string> {
-  return { "Access-Control-Allow-Origin": "*" };
-}
-
-// Any HTTPS page reaching loopback triggers a PNA preflight — even the GET
-// /health probe — so this handler is global, not scoped to /run.
 function preflight(req: Request): Response {
-  const h = corsHeaders();
-  h["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
-  h["Access-Control-Allow-Headers"] = "Content-Type";
+  const headers: Record<string, string> = {
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Authorization, Content-Type",
+  };
   if (req.headers.get("access-control-request-private-network") === "true") {
-    h["Access-Control-Allow-Private-Network"] = "true";
+    headers["Access-Control-Allow-Private-Network"] = "true";
   }
-  return new Response(null, { status: 204, headers: h });
+  return new Response(null, { status: 204, headers });
 }
 
 function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...corsHeaders(), "Content-Type": "application/json" },
-  });
+  return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 }
 
 // --- OpenAI response shapes (only the fields we read) -----------------------
@@ -287,6 +277,10 @@ async function runLoop(a: LoopArgs): Promise<void> {
       previousResponseId = resp.id;
       a.log?.("openai.response", { step, id: resp.id, output: resp.output });
       const calls = (resp.output ?? []).filter((o) => o.type === "computer_call");
+      if (calls.some((call) => call.pending_safety_checks?.length)) {
+        a.emit({ type: "error", message: "Stopped before taking action because the model requested a safety review." });
+        return;
+      }
 
       if (calls.length === 0) {
         const text = finalText(resp);
@@ -333,12 +327,9 @@ async function runLoop(a: LoopArgs): Promise<void> {
         a.log?.("screenshot", { step, width: seen.w, height: seen.h, bytes: Math.floor((image.length * 3) / 4) });
         a.emit({ type: "screenshot", step, image, width: seen.w, height: seen.h });
 
-        const safety = call.pending_safety_checks ?? [];
         outputs.push({
           type: "computer_call_output",
           call_id: call.call_id,
-          // Unattended: auto-acknowledge any safety checks the model raised.
-          ...(safety.length ? { acknowledged_safety_checks: safety } : {}),
           output: { type: "computer_screenshot", image_url: `data:image/jpeg;base64,${image}`, detail: "original" },
         });
       }
@@ -372,7 +363,9 @@ async function handleRun(req: Request): Promise<Response> {
     sessionId?: unknown;
   };
   try {
-    body = (await req.json()) as typeof body;
+    const parsed: unknown = await req.json();
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("expected object");
+    body = parsed as typeof body;
   } catch {
     return json({ error: "invalid JSON body" }, 400);
   }
@@ -403,6 +396,7 @@ async function handleRun(req: Request): Promise<Response> {
   const debug = body.debug === true;
   const sessionId = typeof body.sessionId === "string" ? body.sessionId : "session";
 
+  if (busy) return json({ error: "a loop is already running" }, 409);
   stopRequested = false; // fresh run
   busy = true;
   const encoder = new TextEncoder();
@@ -465,7 +459,7 @@ async function handleRun(req: Request): Promise<Response> {
 
   console.log(`[serve] run (prompt ${prompt.length} chars, ${model}/${reasoningEffort}${previousResponseId ? ", continued" : ""}${debug ? ", debug" : ""})`);
   return new Response(stream, {
-    headers: { ...corsHeaders(), "Content-Type": "text/event-stream", "Cache-Control": "no-cache" },
+    headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store" },
   });
 }
 
@@ -491,30 +485,58 @@ async function handleHealth(cfg: SetupConfig): Promise<Response> {
   );
 }
 
-// Block forever serving the agent loop. `--port` overrides the default.
-export function runServer(cfg: SetupConfig, opts: { port?: number } = {}): Promise<number> {
-  const port = opts.port ?? DEFAULT_PORT;
-  Bun.serve({
-    hostname: "0.0.0.0",
-    port,
-    idleTimeout: 0, // a loop step (screenshot + model turn) can outlast any default
-    async fetch(req) {
-      const { pathname } = new URL(req.url);
-      if (req.method === "OPTIONS") return preflight(req);
-      if (req.method === "GET" && pathname === "/health") return handleHealth(cfg);
-      if (req.method === "POST" && pathname === "/run") return handleRun(req);
-      // Graceful stop: ask the running loop to close out (keeps the /run stream
-      // open so the client still receives the final responseId for chaining).
-      if (req.method === "POST" && pathname === "/stop") {
+export function createServerFetch(cfg: SetupConfig, token: string, dashboardOrigin?: string) {
+  if (!/^[A-Za-z0-9_-]{32,256}$/.test(token)) {
+    throw new Error("Set VHIDIO_SERVER_TOKEN to a 32–256 character URL-safe secret");
+  }
+  if (dashboardOrigin !== undefined) {
+    const origin = new URL(dashboardOrigin);
+    const localHttp = origin.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname);
+    if (origin.origin !== dashboardOrigin || (origin.protocol !== "https:" && !localHttp)) {
+      throw new Error("--origin must be an HTTPS origin or an HTTP loopback origin, without a trailing slash");
+    }
+  }
+  const expected = Buffer.from(`Bearer ${token}`);
+  return async (req: Request): Promise<Response> => {
+    const url = new URL(req.url);
+    if (url.hostname !== "127.0.0.1") return json({ error: "loopback host required" }, 403);
+    const origin = req.headers.get("origin");
+    if (origin !== null && origin !== dashboardOrigin) return json({ error: "dashboard origin denied" }, 403);
+
+    let response: Response;
+    if (req.method === "OPTIONS" && origin !== null) {
+      response = preflight(req);
+    } else {
+      const actual = Buffer.from(req.headers.get("authorization") ?? "");
+      if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+        response = json({ error: "invalid server token" }, 401);
+        response.headers.set("WWW-Authenticate", "Bearer");
+      } else if (req.method === "GET" && url.pathname === "/health") {
+        response = await handleHealth(cfg);
+      } else if (req.method === "POST" && url.pathname === "/run") {
+        response = await handleRun(req);
+      } else if (req.method === "POST" && url.pathname === "/stop") {
         stopRequested = true;
-        return json({ ok: true, stopping: busy });
+        response = json({ ok: true, stopping: busy });
+      } else {
+        response = json({ error: "not found" }, 404);
       }
-      return json({ error: "not found" }, 404);
-    },
+    }
+    response.headers.set("Vary", "Origin");
+    if (origin !== null) response.headers.set("Access-Control-Allow-Origin", origin);
+    return response;
+  };
+}
+
+export function runServer(cfg: SetupConfig, opts: { port?: number; origin?: string } = {}): Promise<number> {
+  const port = opts.port ?? DEFAULT_PORT;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port,
+    idleTimeout: 0,
+    maxRequestBodySize: 1024 * 1024,
+    fetch: createServerFetch(cfg, process.env.VHIDIO_SERVER_TOKEN ?? "", opts.origin),
   });
-  console.log(`[serve] ${cfg.name} ${cfg.version} listening on http://0.0.0.0:${port} (all interfaces)`);
-  console.log(`[serve]   GET  /health   probe + capability report`);
-  console.log(`[serve]   POST /run      {openaiKey, prompt, previousResponseId?} -> SSE`);
-  console.log(`[serve]   POST /stop     gracefully stop the running loop`);
-  return new Promise<number>(() => {}); // never resolves; Ctrl-C to stop
+  console.log(`[serve] ${cfg.name} ${cfg.version} listening on ${server.url}`);
+  return new Promise<number>(() => {}); // Ctrl-C to stop
 }

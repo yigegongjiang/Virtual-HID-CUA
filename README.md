@@ -70,13 +70,14 @@ vhidio scroll -5
 `vhidio serve` 在本机跑截图 -> `gpt-5.5` -> KIRI 动作 -> 截图回灌; dashboard 托管于 Cloudflare, 仅负责浏览器 UI.
 
 ```bash
-vhidio serve
+vhidio serve --origin https://cua.<workers-subdomain>.workers.dev
 ```
 
 - Dashboard: 部署 URL 见 [web/wrangler.jsonc](./web/wrangler.jsonc) (worker=`cua`, host=`cua.<workers-subdomain>.workers.dev`); 源码 [web/](./web)
 - 浏览器本地保存 OpenAI key / 会话 / 截图; server 仅内存持有 key, 不落盘 / 不入日志
 - `GET /health` / `POST /run` / `POST /stop`; 同一时刻仅一个 loop
-- `serve` CORS 全开、无鉴权、监听所有网卡; 凡能访问 `8765` 者都可驱动本机键鼠 -> 网络层限制
+- `serve` 只监听 `127.0.0.1`。启动前在本机提供随机 `VHIDIO_SERVER_TOKEN`，Dashboard 输入同一 token。HTTP 请求使用 `Authorization: Bearer <token>`。
+- `--origin` 指定 Dashboard 的完整 Origin。模型要求安全复核时停止执行并在页面显示原因。
 
 ### 更新 / 卸载
 

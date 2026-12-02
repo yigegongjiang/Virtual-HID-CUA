@@ -4,7 +4,7 @@ import { chmod, mkdir, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
 import { downloadWithProgress } from "./download.ts";
-import { flagBool, flagNum, parseArgs } from "./args.ts";
+import { flagBool, flagNum, flagStr, parseArgs } from "./args.ts";
 import { HID_COMMANDS, runCommand } from "./cli.ts";
 import { runMcpServer } from "./mcp.ts";
 import { runServer } from "./serve.ts";
@@ -42,7 +42,7 @@ Diagnostics & setup:
   setup                     (sudo) install/update KIRI, then install/update the helper LaunchDaemon
   setup --helper-only       (sudo) install/update the helper only; --uninstall removes it; --uninstall-kiri removes KIRI
   mcp                       Run the MCP server over stdio
-  serve                     Run the computer-use agent-loop HTTP server (for the remote dashboard); --port <n> (default 8765)
+  serve                     Start the loopback HTTP server; requires VHIDIO_SERVER_TOKEN. --port <n> --origin <dashboard origin>
 
 General:
   help, --help, -h          Show this help
@@ -241,7 +241,7 @@ async function main(args: readonly string[]): Promise<number> {
       return runMcpServer(CONFIG);
     case "serve": {
       const a = parseArgs(rest);
-      return runServer(CONFIG, { port: flagNum(a.flags, "port") });
+      return runServer(CONFIG, { port: flagNum(a.flags, "port"), origin: flagStr(a.flags, "origin") });
     }
     default:
       if (HID_COMMANDS.has(cmd)) return runCommand(cmd, rest, CONFIG);

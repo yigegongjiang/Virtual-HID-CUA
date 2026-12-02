@@ -98,6 +98,7 @@ function timeAgo(ts: number): string {
 export default function Home() {
   const [serverUrl, setServerUrl] = useState(DEFAULT_SERVER_URL);
   const [apiKey, setApiKey] = useState("");
+  const [serverToken, setServerToken] = useState("");
   const [health, setHealth] = useState<HealthReport | null>(null);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -124,6 +125,7 @@ export default function Home() {
   // --- load persisted state (client only) ---
   useEffect(() => {
     setApiKey(loadKey());
+    setServerToken(sessionStorage.getItem("vhidio.serverToken") ?? "");
     setServerUrl(loadServerUrl());
     setDebug(loadDebug());
     setReasoningEffort(loadReasoningEffort());
@@ -142,6 +144,11 @@ export default function Home() {
   }, []);
 
   // --- persist on change ---
+  useEffect(() => {
+    if (!loaded) return;
+    if (serverToken) sessionStorage.setItem("vhidio.serverToken", serverToken);
+    else sessionStorage.removeItem("vhidio.serverToken");
+  }, [serverToken, loaded]);
   useEffect(() => {
     if (loaded) saveSessions(sessions);
   }, [sessions, loaded]);
@@ -173,17 +180,20 @@ export default function Home() {
   // --- connection probe ---
   useEffect(() => {
     let stopped = false;
+    setHealth(null);
+    const controller = new AbortController();
     const tick = async () => {
-      const h = await probeHealth(serverUrl);
+      const h = await probeHealth(serverUrl, serverToken, controller.signal);
       if (!stopped) setHealth(h);
     };
     void tick();
     const iv = setInterval(tick, 3000);
     return () => {
       stopped = true;
+      controller.abort();
       clearInterval(iv);
     };
-  }, [serverUrl]);
+  }, [serverUrl, serverToken]);
 
   // --- auto-grow composer + global Escape (close overlays) ---
   useEffect(() => {
@@ -299,6 +309,7 @@ export default function Home() {
     try {
       await runStream(
         serverUrl,
+        serverToken,
         { openaiKey: apiKey, prompt: text, systemPrompt, previousResponseId, reasoningEffort, maxSteps, settleMs, debug, sessionId: sid },
         (ev) => onEvent(sid!, tid, ev),
         ac.signal,
@@ -341,6 +352,8 @@ export default function Home() {
         apiKey={apiKey}
         setApiKey={setApiKey}
         serverUrl={serverUrl}
+        serverToken={serverToken}
+        setServerToken={setServerToken}
         setServerUrl={setServerUrl}
         ready={ready}
         onEnter={enterConsole}
@@ -464,7 +477,7 @@ export default function Home() {
                 {running ? (
                   <button
                     onClick={() => {
-                      void requestStop(serverUrl);
+                      void requestStop(serverUrl, serverToken);
                       setStopping(true);
                     }}
                     disabled={stopping}
@@ -495,6 +508,8 @@ export default function Home() {
       {settingsOpen && (
         <SettingsDrawer
           serverUrl={serverUrl}
+          serverToken={serverToken}
+          setServerToken={setServerToken}
           setServerUrl={setServerUrl}
           apiKey={apiKey}
           setApiKey={setApiKey}
@@ -881,6 +896,8 @@ function Lightbox({ src, onClose }: { src: string; onClose: () => void }) {
 
 function SettingsDrawer({
   serverUrl,
+  serverToken,
+  setServerToken,
   setServerUrl,
   apiKey,
   setApiKey,
@@ -899,6 +916,8 @@ function SettingsDrawer({
   onClose,
 }: {
   serverUrl: string;
+  serverToken: string;
+  setServerToken: (value: string) => void;
   setServerUrl: (v: string) => void;
   apiKey: string;
   setApiKey: (v: string) => void;
@@ -934,6 +953,9 @@ function SettingsDrawer({
           <Section title="Connection">
             <Field label="Server URL">
               <input className={inputCls} value={serverUrl} onChange={(e) => setServerUrl(e.target.value)} placeholder={DEFAULT_SERVER_URL} spellCheck={false} />
+            </Field>
+            <Field label="Local server token" hint="Stored for this tab.">
+              <input type="password" className={inputCls} value={serverToken} onChange={(e) => setServerToken(e.target.value)} autoComplete="off" />
             </Field>
             <Field label="OpenAI API key">
               <input type="password" className={inputCls} value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="sk-…" autoComplete="off" />

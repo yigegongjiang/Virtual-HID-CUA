@@ -6,14 +6,19 @@ import type { HealthReport, ReasoningEffort, RunEvent } from "./types";
 import { DEFAULT_SERVER_URL } from "./storage";
 
 function endpoint(serverUrl: string, path: string): string {
-  const base = serverUrl.trim().replace(/\/+$/, "") || DEFAULT_SERVER_URL;
-  return `${base}${path}`;
+  const base = new URL(serverUrl.trim() || DEFAULT_SERVER_URL);
+  if (base.protocol !== "http:" || base.hostname !== "127.0.0.1" || base.username ||
+    base.password || base.pathname !== "/" || base.search || base.hash) {
+    throw new Error("Server URL must be http://127.0.0.1:<port>");
+  }
+  return new URL(path, base).href;
 }
 
 // GET /health — returns null if the server is unreachable (used by the probe).
-export async function probeHealth(serverUrl: string, signal?: AbortSignal): Promise<HealthReport | null> {
+export async function probeHealth(serverUrl: string, token: string, signal?: AbortSignal): Promise<HealthReport | null> {
   try {
-    const res = await fetch(endpoint(serverUrl, "/health"), { signal });
+    if (!token.trim()) return null;
+    const res = await fetch(endpoint(serverUrl, "/health"), { headers: authHeaders(token), signal, redirect: "error" });
     return res.ok ? ((await res.json()) as HealthReport) : null;
   } catch {
     return null;
@@ -23,12 +28,16 @@ export async function probeHealth(serverUrl: string, signal?: AbortSignal): Prom
 // Ask the server to gracefully stop the running loop. It closes out the pending
 // computer_call and emits a final `done` (with responseId) on the still-open /run
 // stream — so session context is preserved for the next message.
-export async function requestStop(serverUrl: string): Promise<void> {
+export async function requestStop(serverUrl: string, token: string): Promise<void> {
   try {
-    await fetch(endpoint(serverUrl, "/stop"), { method: "POST" });
+    await fetch(endpoint(serverUrl, "/stop"), { method: "POST", headers: authHeaders(token), redirect: "error" });
   } catch {
     /* server unreachable — nothing to stop */
   }
+}
+
+function authHeaders(token: string): Record<string, string> {
+  return { Authorization: `Bearer ${token.trim()}` };
 }
 
 export interface RunBody {
@@ -49,13 +58,15 @@ export interface RunBody {
 // server's error message.
 export async function runStream(
   serverUrl: string,
+  token: string,
   body: RunBody,
   onEvent: (ev: RunEvent) => void,
   signal: AbortSignal,
 ): Promise<void> {
   const res = await fetch(endpoint(serverUrl, "/run"), {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { ...authHeaders(token), "Content-Type": "application/json" },
+    redirect: "error",
     body: JSON.stringify(body),
     signal,
   });

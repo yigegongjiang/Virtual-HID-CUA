@@ -159,6 +159,8 @@ export function Onboarding({
   setApiKey,
   serverUrl,
   setServerUrl,
+  serverToken,
+  setServerToken,
   ready,
   onEnter,
 }: {
@@ -166,6 +168,8 @@ export function Onboarding({
   apiKey: string;
   setApiKey: (v: string) => void;
   serverUrl: string;
+  serverToken: string;
+  setServerToken: (value: string) => void;
   setServerUrl: (v: string) => void;
   ready: boolean;
   onEnter: () => void;
@@ -253,7 +257,9 @@ export function Onboarding({
                 Runs the agent loop on your Mac. Keep it running while you use the dashboard — this page connects to it
                 automatically.
               </p>
-              <CommandBlock command="vhidio serve" />
+              <CommandBlock command="vhidio serve --origin <dashboard-origin>" />
+              <p className="text-[11.5px] text-subtle">Set VHIDIO_SERVER_TOKEN before starting the server. Enter the same token below.</p>
+              <input type="password" className={inputCls} value={serverToken} onChange={(e) => setServerToken(e.target.value)} aria-label="Local server token" autoComplete="off" />
               {connected ? (
                 <Note tone="ok">
                   Connected{health?.display ? ` · ${health.display.width}×${health.display.height}` : ""} · v{health?.version}

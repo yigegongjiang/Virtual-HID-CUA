@@ -33,7 +33,7 @@ bun run dev            # 本机 http://localhost:5173, hot reload
 bun run typecheck      # react-router typegen && tsc
 ```
 
-验证 → 浏览器打开 `http://localhost:5173`, 或 Chrome DevTools MCP 检查. Dashboard 探测 `http://<host>:8765/health`, 本机联调需另跑 `bun run start -- serve`.
+设置本机 `VHIDIO_SERVER_TOKEN` 后运行 `bun run start -- serve --origin http://localhost:5173`。打开 Dashboard，在页面输入相同 token，再检查 `http://127.0.0.1:8765/health` 的连接状态。
 
 # 发布
 
